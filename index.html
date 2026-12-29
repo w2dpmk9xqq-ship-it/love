@@ -102,6 +102,7 @@
     return s - Math.floor(s);
   }
 
+  // ==== Строки поздравления ====
   const LINES = [
     "В твой день рождения хочу сказать,",
     "что ты — самое красивое чудо",
@@ -125,6 +126,7 @@
     return d;
   });
 
+  // ==== Параметры конвейера ====
   let Wcss = 0, Hcss = 0;
   let LH = 30;
   let bottomY = 0;
@@ -157,6 +159,7 @@
     TOTAL_CYCLE = FLOWER_START + FLOWER_CYCLE;
   }
 
+  // ==== Пиксельные спрайты для цветка ====
   const PALETTE = [
     '#160004', '#30000b', '#540216', '#7e0621',
     '#a90c35', '#d3134a', '#f22364', '#ff4d87',
@@ -199,6 +202,7 @@
     return s;
   });
 
+  // ==== Слои цветка ====
   const LAYERS = [
     [3, 0.22], [4, 0.30], [5, 0.38], [6, 0.46], [6, 0.54],
     [7, 0.62], [8, 0.70], [8, 0.78], [9, 0.85], [9, 0.91]
@@ -291,6 +295,7 @@
     }
   }
 
+  // ==== Canvas и Z-буферы ====
   let W = 0, H = 0, DPR = 1;
   let cellPx = 5, cols = 0, rows = 0;
   let zbuf, ubuf, vbuf, sbuf, fbuf, occ;
@@ -318,76 +323,19 @@
   addEventListener('resize', resize);
   resize();
 
-  // ================= МУЗЫКА =================
-  let audioCtx = null;
+  // ================= МУЗЫКА (ТОЛЬКО ТВОЙ ТРЕК) =================
   let musicStarted = false;
-  let synthStarted = false;
   let audioEl = null;
 
-  // Имя файла музыки (должно совпадать с файлом в репозитории love)
-  const MUSIC_FILE = 'v1c025g50000dcoe71vog65ht8bu2rrg.mov';
+  const MUSIC_FILE = encodeURI('Цинк Уродов - Нежная.mp3');
 
   try {
     audioEl = new Audio(MUSIC_FILE);
     audioEl.loop = true;
     audioEl.preload = 'auto';
     audioEl.volume = 0.85;
-    audioEl.addEventListener('error', () => {
-      if (musicStarted) startSynth();
-    });
   } catch (e) {
     audioEl = null;
-  }
-
-  function playSynthNote(freq, when, dur = 1.8, vol = 0.11) {
-    if (!audioCtx) return;
-    const t = audioCtx.currentTime + when;
-
-    const o1 = audioCtx.createOscillator(), g1 = audioCtx.createGain();
-    o1.type = 'sine';
-    o1.frequency.setValueAtTime(freq, t);
-    g1.gain.setValueAtTime(0.0001, t);
-    g1.gain.linearRampToValueAtTime(vol, t + 0.04);
-    g1.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-
-    const o2 = audioCtx.createOscillator(), g2 = audioCtx.createGain();
-    o2.type = 'triangle';
-    o2.frequency.setValueAtTime(freq * 2, t);
-    g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.linearRampToValueAtTime(vol * 0.25, t + 0.03);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.65);
-
-    o1.connect(g1).connect(audioCtx.destination);
-    o2.connect(g2).connect(audioCtx.destination);
-    o1.start(t); o1.stop(t + dur + 0.1);
-    o2.start(t); o2.stop(t + dur);
-  }
-
-  function startSynth() {
-    if (synthStarted) return;
-    synthStarted = true;
-
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-    } catch (e) {
-      return;
-    }
-
-    const melody = [
-      440.0, 523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33,
-      523.25, 659.25, 587.33, 440.0, 493.88, 587.33, 659.25, 523.25,
-      440.0, 523.25, 659.25, 880.0, 1046.5, 880.0, 783.99, 659.25
-    ];
-    let idx = 0;
-    const step = 0.48;
-    for (let i = 0; i < 6; i++) {
-      playSynthNote(melody[idx++ % melody.length], i * step);
-    }
-    setInterval(() => {
-      if (audioCtx) playSynthNote(melody[idx++ % melody.length], 0);
-    }, step * 1000);
   }
 
   function startMusic() {
@@ -395,31 +343,13 @@
     musicStarted = true;
     hint.style.opacity = '0';
 
-    // Разблокировка AudioContext синхронно внутри касания (iOS)
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC && !audioCtx) audioCtx = new AC();
-      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-    } catch (e) {}
-
     if (navigator.audioSession) {
       try { navigator.audioSession.type = 'playback'; } catch (e) {}
     }
 
     if (audioEl) {
       try { audioEl.currentTime = 0; } catch (e) {}
-      const p = audioEl.play();
-      if (p && p.catch) {
-        p.catch(() => startSynth());
-      }
-      // Если файл не запустился (например, .mov не поддерживается как аудио)
-      setTimeout(() => {
-        if (audioEl && (audioEl.paused || audioEl.readyState < 2)) {
-          startSynth();
-        }
-      }, 450);
-    } else {
-      startSynth();
+      audioEl.play().catch(() => {});
     }
   }
 
@@ -486,6 +416,7 @@
   function frame(now) {
     const tGlobal = ((now - t0) / 1000) % TOTAL_CYCLE;
 
+    // Фаза 1: текст-конвейер
     if (tGlobal < FLOWER_START) {
       loveEl.style.opacity = '0';
       updateConveyorText(tGlobal);
@@ -510,6 +441,7 @@
       return;
     }
 
+    // Фаза 2: цветок + "Я тебя люблю ❤️"
     if (lineEls[0].style.opacity !== '0') {
       for (let i = 0; i < lineEls.length; i++) lineEls[i].style.opacity = '0';
     }
