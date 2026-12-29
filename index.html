@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>С днём рождения!</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    user-select: none; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  }
+  canvas { display: block; width: 100vw; height: 100vh; position: absolute; inset: 0; z-index: 1; }
+
+  /* Контейнер для текста-конвейера */
+  #conveyor {
+    position: fixed;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  /* Затемнение снизу, чтобы строчки "выезжали" из темноты */
+  #conveyor::after {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 22vh;
+    background: linear-gradient(to top, #000 10%, rgba(0,0,0,0.85) 45%, rgba(0,0,0,0) 100%);
+    pointer-events: none;
+    z-index: 8;
+  }
+
+  .tline {
+    position: absolute;
+    left: 5vw;
+    right: 5vw;
+    text-align: center;
+    font-size: clamp(13.5px, 3.55vw, 18.5px);
+    line-height: 1.42;
+    font-weight: 500;
+    color: #ffe2ee;
+    text-shadow:
+      0 0 12px rgba(255, 65, 125, 0.85),
+      0 0 28px rgba(210, 20, 85, 0.6);
+    will-change: transform, opacity, filter;
+    opacity: 0;
+  }
+
+  /* Надпись внизу при появлении цветка */
+  #love {
+    position: fixed;
+    left: 0; right: 0;
+    bottom: 34px;
+    text-align: center;
+    font-size: clamp(22px, 6.2vw, 34px);
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #ffe8f2;
+    text-shadow:
+      0 0 14px rgba(255, 60, 125, 0.95),
+      0 0 34px rgba(215, 18, 80, 0.75),
+      0 0 60px rgba(160, 6, 55, 0.45);
+    z-index: 8;
+    opacity: 0;
+    pointer-events: none;
+    will-change: opacity, transform;
+  }
+
+  .hint {
+    position: fixed; top: 12px; left: 0; right: 0; text-align: center;
+    color: #ff9ebb; font-size: 12px; opacity: .78; pointer-events: none;
+    transition: opacity .8s; z-index: 9;
+  }
+
+  .win {
+    position: fixed; left: 10px; right: 10px; bottom: 10px;
+    background: rgba(14,14,18,.92);
+    border: 1px solid rgba(255,255,255,.09);
+    border-radius: 14px; padding: 8px 12px 10px;
+    color: #9ea4b0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px; line-height: 1.5;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 12px 40px rgba(0,0,0,.85);
+    overflow: hidden; z-index: 4;
+    opacity: 0; transition: opacity 0.6s ease; pointer-events: none;
+  }
+  .win.show { opacity: 1; }
+  .win .bar {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 5px;
+    color: #7f8694; font-size: 10.5px;
+  }
+  .win .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+  .win .ln { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .num { color: #f78c6c; } .kw { color: #c792ea; } .fn { color: #82aaff; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="conveyor"></div>
+<div id="love">Я тебя люблю ❤️</div>
+<div class="hint" id="hint">коснись экрана, чтобы включить «Нежную»</div>
+
+<div class="win" id="win">
+  <div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span style="margin-left:6px">bloom.py — main()</span></div>
+  <div class="ln"><span class="num">8</span>    phi = 2 * math.pi * i / k + layer * 0.72</div>
+  <div class="ln"><span class="num">9</span>    tilt = mix(0.04, 0.16 + layer * 0.14, ease(bloom))</div>
+  <div class="ln"><span class="num">10</span>   a = tilt + curl(layer, bloom) * u * u</div>
+  <div class="ln"><span class="num">11</span>   width = length * math.sin(math.pi * u ** 0.82) ** 0.62</div>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d', { alpha: false });
+  const hint = document.getElementById('hint');
+  const conveyorEl = document.getElementById('conveyor');
+  const winEl = document.getElementById('win');
+  const loveEl = document.getElementById('love');
+
+  const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+  const smooth = (a, b, x) => {
+    const t = clamp01((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  };
+  const ease = x => {
+    x = clamp01(x);
+    return x * x * (3 - 2 * x);
+  };
+  const mix = (a, b, t) => a + (b - a) * t;
+
+  function hash(a, b, c, d) {
+    const s = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719 + d * 11.135) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  // ==== Строки поздравления ====
+  const LINES = [
+    "В твой день рождения хочу сказать,",
+    "что ты — самое красивое чудо",
+    "в моей жизни.",
+    "Желаю, чтобы твоя улыбка никогда",
+    "не гасла, а глаза сияли как",
+    "самые яркие звёзды.",
+    "Пусть каждый новый день приносит",
+    "тебе вдохновение и веру в себя.",
+    "Я восхищаюсь твоей силой и нежностью,",
+    "твоей мудростью и жизнерадостностью.",
+    "Пусть этот год подарит нам ещё",
+    "больше счастливых моментов вместе!"
+  ];
+
+  const lineEls = LINES.map(txt => {
+    const d = document.createElement('div');
+    d.className = 'tline';
+    d.textContent = txt;
+    conveyorEl.appendChild(d);
+    return d;
+  });
+
+  // ==== Параметры конвейера ====
+  let Wcss = 0, Hcss = 0;
+  let LH = 30;
+  let bottomY = 0;
+  let topY0 = 0;
+  let beltSpeed = 48;
+  const SPAWN_STEP = 0.62;
+  const HOLD_TIME = 8.5;
+  const FADE_TIME = 1.25;
+  const FLOWER_CYCLE = 15.0;
+
+  let T_CONVEYOR_END = 10;
+  let TEXT_FADE_START = 18.5;
+  let FLOWER_START = 19.75;
+  let TOTAL_CYCLE = 34.75;
+
+  function layoutText() {
+    Wcss = innerWidth;
+    Hcss = innerHeight;
+
+    LH = Math.min(35, Math.max(24, Hcss * 0.041));
+    const N = LINES.length;
+    const blockCenterY = Hcss * 0.45;
+    topY0 = blockCenterY - ((N - 1) * LH) / 2;
+    bottomY = Hcss * 0.87;
+
+    beltSpeed = LH / SPAWN_STEP;
+    T_CONVEYOR_END = Math.max(4, (bottomY - topY0) / beltSpeed);
+    TEXT_FADE_START = T_CONVEYOR_END + HOLD_TIME;
+    FLOWER_START = TEXT_FADE_START + FADE_TIME;
+    TOTAL_CYCLE = FLOWER_START + FLOWER_CYCLE;
+  }
+
+  // ==== Пиксельные спрайты для цветка ====
+  const PALETTE = [
+    '#160004', '#30000b', '#540216', '#7e0621',
+    '#a90c35', '#d3134a', '#f22364', '#ff4d87',
+    '#ff8fb8', '#ffd4e5', '#fff3f9'
+  ];
+  const TIERS = PALETTE.length;
+  const SPR = 64;
+  const pixelSprites = PALETTE.map((hex, idx) => {
+    const s = document.createElement('canvas');
+    s.width = s.height = SPR;
+    const g = s.getContext('2d');
+
+    const core = 26 + (idx > 7 ? 3 : 0);
+    const x = (SPR - core) / 2;
+    const r = 4;
+
+    g.shadowColor = hex;
+    g.shadowBlur = 14;
+    g.fillStyle = hex;
+
+    g.beginPath();
+    g.moveTo(x + r, x);
+    g.lineTo(x + core - r, x);
+    g.quadraticCurveTo(x + core, x, x + core, x + r);
+    g.lineTo(x + core, x + core - r);
+    g.quadraticCurveTo(x + core, x + core, x + core - r, x + core);
+    g.lineTo(x + r, x + core);
+    g.quadraticCurveTo(x, x + core, x, x + core - r);
+    g.lineTo(x, x + r);
+    g.quadraticCurveTo(x, x, x + r, x);
+    g.closePath();
+    g.fill();
+
+    g.shadowBlur = 6;
+    g.fillStyle = idx >= 8 ? '#ffffff' : hex;
+    g.globalAlpha = idx >= 7 ? 0.55 : 0.25;
+    g.fillRect(x + core * 0.28, x + core * 0.28, core * 0.44, core * 0.44);
+
+    return s;
+  });
+
+  // ==== Слои цветка ====
+  const LAYERS = [
+    [3, 0.22], [4, 0.30], [5, 0.38], [6, 0.46], [6, 0.54],
+    [7, 0.62], [8, 0.70], [8, 0.78], [9, 0.85], [9, 0.91]
+  ];
+
+  const petals = [];
+  for (let layer = 0; layer < LAYERS.length; layer++) {
+    const [k, length] = LAYERS[layer];
+    const lf = layer / (LAYERS.length - 1);
+    for (let i = 0; i < k; i++) {
+      petals.push({
+        layer, lf, i, k, length,
+        phi: (2 * Math.PI * i) / k + layer * 0.72 + (hash(layer, i, 1.3, 2.7) - 0.5) * 0.09,
+        jitter: (hash(layer + 5, i + 2, 3.1, 4.9) - 0.5) * 0.05
+      });
+    }
+  }
+
+  const SU = 7, SV = 5;
+  const VSTRIDE = SV + 1;
+  const VCOUNT = (SU + 1) * VSTRIDE;
+
+  const vX = new Float32Array(VCOUNT);
+  const vY = new Float32Array(VCOUNT);
+  const vZ = new Float32Array(VCOUNT);
+  const vSX = new Float32Array(VCOUNT);
+  const vSY = new Float32Array(VCOUNT);
+  const vDist = new Float32Array(VCOUNT);
+  const vShade = new Float32Array(VCOUNT);
+  const vFade = new Float32Array(VCOUNT);
+  const vU = new Float32Array(VCOUNT);
+  const vV = new Float32Array(VCOUNT);
+
+  const N_SPINE = 8;
+  const rArr = new Float32Array(N_SPINE + 1);
+  const yArr = new Float32Array(N_SPINE + 1);
+  const aArr = new Float32Array(N_SPINE + 1);
+
+  function rasterTri(i0, i1, i2) {
+    const d0 = vDist[i0], d1 = vDist[i1], d2 = vDist[i2];
+    if (d0 < 0.26 || d1 < 0.26 || d2 < 0.26) return;
+
+    const ax = vSX[i0] / cellPx + 1, ay = vSY[i0] / cellPx + 1;
+    const bx = vSX[i1] / cellPx + 1, by = vSY[i1] / cellPx + 1;
+    const cx = vSX[i2] / cellPx + 1, cy = vSY[i2] / cellPx + 1;
+
+    const minX = Math.max(1, Math.floor(Math.min(ax, bx, cx) - 0.5));
+    const maxX = Math.min(cols - 2, Math.ceil(Math.max(ax, bx, cx) + 0.5));
+    const minY = Math.max(1, Math.floor(Math.min(ay, by, cy) - 0.5));
+    const maxY = Math.min(rows - 2, Math.ceil(Math.max(ay, by, cy) + 0.5));
+    if (minX > maxX || minY > maxY) return;
+
+    const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (Math.abs(area) < 1e-5) return;
+    const invArea = 1 / area;
+
+    const u0 = vU[i0], u1 = vU[i1], u2 = vU[i2];
+    const w0 = vV[i0], w1 = vV[i1], w2 = vV[i2];
+    const s0 = vShade[i0], s1 = vShade[i1], s2 = vShade[i2];
+    const f0 = vFade[i0], f1 = vFade[i1], f2 = vFade[i2];
+
+    for (let gy = minY; gy <= maxY; gy++) {
+      const py = gy + 0.5;
+      const rowBase = gy * cols;
+      for (let gx = minX; gx <= maxX; gx++) {
+        const px = gx + 0.5;
+
+        const b0 = ((bx - px) * (cy - py) - (cx - px) * (by - py)) * invArea;
+        const b1 = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) * invArea;
+        const b2 = 1 - b0 - b1;
+
+        if (b0 < -0.05 || b1 < -0.05 || b2 < -0.05) continue;
+
+        const z = b0 * d0 + b1 * d1 + b2 * d2;
+        const idx = rowBase + gx;
+
+        if (z < zbuf[idx]) {
+          zbuf[idx] = z;
+          ubuf[idx] = b0 * u0 + b1 * u1 + b2 * u2;
+          vbuf[idx] = b0 * w0 + b1 * w1 + b2 * w2;
+          sbuf[idx] = b0 * s0 + b1 * s1 + b2 * s2;
+          fbuf[idx] = b0 * f0 + b1 * f1 + b2 * f2;
+
+          if (!occ[idx]) {
+            occ[idx] = 1;
+            touched.push(idx);
+          }
+        }
+      }
+    }
+  }
+
+  // ==== Canvas-размеры и Z-буферы ====
+  let W = 0, H = 0, DPR = 1;
+  let cellPx = 5, cols = 0, rows = 0;
+  let zbuf, ubuf, vbuf, sbuf, fbuf, occ;
+  const touched = [];
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = Math.floor(innerWidth * DPR);
+    H = cv.height = Math.floor(innerHeight * DPR);
+
+    cellPx = Math.max(3.2 * DPR, Math.min(W, H) / 135);
+    cols = Math.ceil(W / cellPx) + 2;
+    rows = Math.ceil(H / cellPx) + 2;
+
+    const N = cols * rows;
+    zbuf = new Float32Array(N);
+    ubuf = new Float32Array(N);
+    vbuf = new Float32Array(N);
+    sbuf = new Float32Array(N);
+    fbuf = new Float32Array(N);
+    occ  = new Uint8Array(N);
+
+    layoutText();
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  // ==== Музыка ====
+  let audioCtx = null, musicStarted = false, audioEl = null;
+  try {
+    audioEl = new Audio('v1c025g50000dcoe71vog65ht8bu2rrg.mov');
+    audioEl.loop = true;
+    audioEl.volume = 0.85;
+  } catch (e) {}
+
+  function playSynthNote(freq, when, dur = 1.8, vol = 0.11) {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime + when;
+    const o1 = audioCtx.createOscillator(), g1 = audioCtx.createGain();
+    o1.type = 'sine';
+    o1.frequency.setValueAtTime(freq, t);
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.linearRampToValueAtTime(vol, t + 0.04);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    const o2 = audioCtx.createOscillator(), g2 = audioCtx.createGain();
+    o2.type = 'triangle';
+    o2.frequency.setValueAtTime(freq * 2, t);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(vol * 0.25, t + 0.03);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.65);
+
+    o1.connect(g1).connect(audioCtx.destination);
+    o2.connect(g2).connect(audioCtx.destination);
+    o1.start(t); o1.stop(t + dur + 0.1);
+    o2.start(t); o2.stop(t + dur);
+  }
+
+  function startSynth() {
+    if (audioCtx) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { return; }
+
+    const melody = [
+      440.0, 523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33,
+      523.25, 659.25, 587.33, 440.0, 493.88, 587.33, 659.25, 523.25,
+      440.0, 523.25, 659.25, 880.0, 1046.5, 880.0, 783.99, 659.25
+    ];
+    let idx = 0;
+    const step = 0.48;
+    for (let i = 0; i < 6; i++) playSynthNote(melody[idx++ % melody.length], i * step);
+    setInterval(() => playSynthNote(melody[idx++ % melody.length], 0), step * 1000);
+  }
+
+  function startMusic() {
+    if (musicStarted) return;
+    musicStarted = true;
+    hint.style.opacity = '0';
+    if (audioEl) {
+      try { audioEl.currentTime = 0; } catch (e) {}
+      const p = audioEl.play();
+      if (p && p.catch) p.catch(() => startSynth());
+    } else {
+      startSynth();
+    }
+  }
+  addEventListener('pointerdown', startMusic);
+  addEventListener('touchstart', startMusic, { passive: true });
+
+  // ==== Главный цикл ====
+  const t0 = performance.now();
+  const LX = -0.42, LY = 0.70, LZ = 0.58;
+
+  function updateConveyorText(t) {
+    const N = lineEls.length;
+    const fadeP = t > TEXT_FADE_START
+      ? clamp01((t - TEXT_FADE_START) / FADE_TIME)
+      : 0;
+
+    for (let i = 0; i < N; i++) {
+      const el = lineEls[i];
+      const spawnT = i * SPAWN_STEP;
+
+      if (t < spawnT) {
+        if (el.style.opacity !== '0') {
+          el.style.opacity = '0';
+          el.style.transform = `translate3d(0, ${bottomY + 40}px, 0)`;
+        }
+        continue;
+      }
+
+      const dt = t - spawnT;
+      let y = bottomY - beltSpeed * dt;
+      const targetY = topY0 + i * LH;
+
+      if (y <= targetY) {
+        y = targetY + Math.sin(t * 1.25 + i * 0.5) * 1.1;
+      }
+
+      const appear = smooth(0.0, 0.32, dt);
+      const blurAmt = (1 - smooth(0.0, 0.45, dt)) * 5;
+
+      let alpha = appear;
+      let extraY = 0;
+      let extraBlur = blurAmt;
+
+      if (fadeP > 0) {
+        const stagger = i * 0.035;
+        const fp = clamp01((fadeP - stagger) / 0.75);
+        const fe = ease(fp);
+        alpha *= (1 - fe);
+        extraY = -fe * 38;
+        extraBlur += fe * 7;
+      }
+
+      if (alpha <= 0.01) {
+        el.style.opacity = '0';
+        continue;
+      }
+
+      el.style.opacity = alpha.toFixed(3);
+      el.style.transform = `translate3d(0, ${(y + extraY).toFixed(2)}px, 0)`;
+      el.style.filter = extraBlur > 0.2 ? `blur(${extraBlur.toFixed(2)}px)` : 'none';
+    }
+  }
+
+  function frame(now) {
+    const tGlobal = ((now - t0) / 1000) % TOTAL_CYCLE;
+
+    // ==== ФАЗА 1: Текст-конвейер ====
+    if (tGlobal < FLOWER_START) {
+      winEl.classList.remove('show');
+      loveEl.style.opacity = '0';
+      updateConveyorText(tGlobal);
+
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+
+      const pulse = 0.88 + 0.12 * Math.sin(tGlobal * 2.0);
+      const gR = Math.min(W, H) * 0.5 * pulse;
+      const grd = ctx.createRadialGradient(W * 0.5, H * 0.46, 0, W * 0.5, H * 0.46, gR);
+      const fadeOutGlow = tGlobal > TEXT_FADE_START
+        ? 1 - clamp01((tGlobal - TEXT_FADE_START) / FADE_TIME)
+        : 1;
+      const ga = 0.15 * fadeOutGlow;
+      grd.addColorStop(0, `rgba(255, 40, 105, ${ga})`);
+      grd.addColorStop(0.55, `rgba(150, 8, 48, ${ga * 0.42})`);
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, W, H);
+
+      requestAnimationFrame(frame);
+      return;
+    }
+
+    // ==== ФАЗА 2: Цветок + надпись внизу ====
+    if (lineEls[0].style.opacity !== '0') {
+      for (let i = 0; i < lineEls.length; i++) lineEls[i].style.opacity = '0';
+    }
+    winEl.classList.remove('show');
+
+    const t = tGlobal - FLOWER_START;
+
+    // Появление и пульсация "Я тебя люблю ❤️"
+    const loveIn = smooth(0.35, 1.35, t);
+    const loveOut = 1 - smooth(12.2, 14.7, t);
+    const loveAlpha = clamp01(loveIn * loveOut);
+    const lovePulse = 1 + Math.sin(t * 2.5) * 0.028;
+
+    loveEl.style.opacity = loveAlpha.toFixed(3);
+    loveEl.style.transform = `translate3d(0, ${((1 - loveIn) * 16).toFixed(2)}px, 0) scale(${((0.94 + 0.06 * loveIn) * lovePulse).toFixed(4)})`;
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    const bloom = ease((t - 0.4) / 4.3);
+    const dRaw = t > 9.6 ? Math.min(1, (t - 9.6) / 4.3) : 0;
+    const dissolve = ease(dRaw);
+    const isDissolving = dissolve > 0.001;
+
+    const yaw = 0.36 + t * 0.52;
+    const pitch = 0.90 + Math.sin(t * 0.55) * 0.03;
+
+    // Чуть поднимаем цветок, чтобы внизу осталось место для надписи
+    const scale = Math.min(W, H) * 0.52;
+    const cx = W * 0.5;
+    const cy = H * 0.36;
+
+    const camZ = 3.45;
+    const cyYaw = Math.cos(yaw), syYaw = Math.sin(yaw);
+    const cpPitch = Math.cos(pitch), spPitch = Math.sin(pitch);
+
+    if (bloom > 0.04 && dissolve < 0.98) {
+      const gR = scale * 0.85 * bloom;
+      const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, gR);
+      const ga = 0.22 * bloom * Math.pow(1 - dissolve, 1.2);
+      grd.addColorStop(0, `rgba(255, 40, 100, ${ga})`);
+      grd.addColorStop(0.55, `rgba(170, 8, 50, ${ga * 0.4})`);
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(cx - gR, cy - gR, gR * 2, gR * 2);
+    }
+
+    zbuf.fill(1e9);
+    occ.fill(0);
+    touched.length = 0;
+
+    for (let pIdx = 0; pIdx < petals.length; pIdx++) {
+      const pt = petals[pIdx];
+      const layer = pt.layer;
+      const lf = pt.lf;
+      const phi = pt.phi;
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+
+      const localDelay = layer * 0.035;
+      const bLocal = ease((t - 0.35 - localDelay) / 4.0);
+
+      const tilt = mix(0.04, 0.14 + lf * 1.08, bLocal) + pt.jitter;
+      const curl = (0.16 + lf * 0.58) * bLocal + 0.02;
+      const lenScale = pt.length * mix(0.28, 1.0, bLocal);
+
+      let rAcc = 0.018 + layer * 0.017;
+      let yAcc = layer * 0.012;
+      const du = 1 / N_SPINE;
+      for (let s = 0; s <= N_SPINE; s++) {
+        const u = s / N_SPINE;
+        const a = tilt + curl * u * u;
+        aArr[s] = a;
+        if (s > 0) {
+          const um = u - du * 0.5;
+          const am = tilt + curl * um * um;
+          rAcc += Math.sin(am) * lenScale * du;
+          yAcc += Math.cos(am) * lenScale * du;
+        }
+        rArr[s] = rAcc;
+        yArr[s] = yAcc;
+      }
+
+      for (let iu = 0; iu <= SU; iu++) {
+        const u0 = iu / SU;
+        for (let iv = 0; iv <= SV; iv++) {
+          const v = (iv / SV) * 2 - 1;
+
+          const uTop = 1 - 0.15 * v * v + 0.025 * Math.sin(v * 4.5 + layer * 1.3 + pt.i * 1.9);
+          const u = clamp01(u0 * uTop);
+
+          const sf = u * N_SPINE;
+          const s0 = Math.min(N_SPINE - 1, Math.floor(sf));
+          const s1 = s0 + 1;
+          const frac = sf - s0;
+
+          const rSpine = rArr[s0] + (rArr[s1] - rArr[s0]) * frac;
+          const ySpine = yArr[s0] + (yArr[s1] - yArr[s0]) * frac;
+          const a = aArr[s0] + (aArr[s1] - aArr[s0]) * frac;
+
+          const wf = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(u, 0.82))), 0.62);
+          const halfW = lenScale * 0.60 * wf;
+          const tang = v * halfW;
+
+          const cupAmt = 0.44 - lf * 0.15;
+          const cup = (v * v) * halfW * cupAmt;
+          const rCup = rSpine - cup * Math.cos(a) * 0.52;
+          const yCup = ySpine + cup * Math.sin(a) * 0.88;
+
+          const ruffle = Math.sin(v * 4.2 + layer * 1.3 + pt.i * 2.1) * halfW * 0.075 * u * u * v * v;
+
+          let wx = rCup * cp - tang * sp;
+          let wz = rCup * sp + tang * cp;
+          let wy = yCup + ruffle;
+
+          if (isDissolving) {
+            const s1h = hash(layer + 1, pt.i + 2, u0 * 6.3, v * 4.9);
+            const s2h = hash(layer + 11.7, pt.i + 5.1, u0 * 9.1 + 1.3, v * 7.7 + 2.1);
+            const ang = s2h * Math.PI * 2;
+
+            const d = Math.pow(dissolve, 1.32);
+            const rad = Math.hypot(wx, wz) || 1;
+            const rx = wx / rad, rz = wz / rad;
+            const tx = -rz, tz = rx;
+
+            const slow = d * (0.42 + s1h * 0.72);
+            const swirl = (s2h - 0.5) * 0.65 * d;
+
+            wx += (rx * 0.92 + tx * swirl + Math.cos(ang) * 0.22) * slow;
+            wz += (rz * 0.92 + tz * swirl + Math.sin(ang) * 0.22) * slow;
+            wy += (0.12 + (s1h - 0.32) * 0.52) * slow;
+
+            wx += Math.sin(t * 0.9 + ang) * 0.025 * d;
+            wy += Math.cos(t * 0.8 + ang * 1.3) * 0.022 * d;
+            wz += Math.sin(t * 0.85 + ang * 0.7) * 0.025 * d;
+          }
+
+          const vi = iu * VSTRIDE + iv;
+          vX[vi] = wx;
+          vY[vi] = wy;
+          vZ[vi] = wz;
+          vU[vi] = u0;
+          vV[vi] = v;
+        }
+      }
+
+      for (let iu = 0; iu <= SU; iu++) {
+        const iu0 = Math.max(0, iu - 1);
+        const iu1 = Math.min(SU, iu + 1);
+        for (let iv = 0; iv <= SV; iv++) {
+          const iv0 = Math.max(0, iv - 1);
+          const iv1 = Math.min(SV, iv + 1);
+
+          const aI = iu0 * VSTRIDE + iv;
+          const bI = iu1 * VSTRIDE + iv;
+          const cI = iu * VSTRIDE + iv0;
+          const dI = iu * VSTRIDE + iv1;
+
+          const t1x = vX[bI] - vX[aI], t1y = vY[bI] - vY[aI], t1z = vZ[bI] - vZ[aI];
+          const t2x = vX[dI] - vX[cI], t2y = vY[dI] - vY[cI], t2z = vZ[dI] - vZ[cI];
+
+          let nx = t2y * t1z - t2z * t1y;
+          let ny = t2z * t1x - t2x * t1z;
+          let nz = t2x * t1y - t2y * t1x;
+
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nx /= nl; ny /= nl; nz /= nl;
+
+          const vi = iu * VSTRIDE + iv;
+          const radDot = nx * cp + nz * sp;
+          if (radDot * 0.35 + ny * 0.9 < 0) {
+            nx = -nx; ny = -ny; nz = -nz;
+          }
+
+          const nrx = nx * cyYaw - nz * syYaw;
+          const nrz = nx * syYaw + nz * cyYaw;
+          const nry = ny;
+
+          const wnx = nrx;
+          const wny = nry * cpPitch - nrz * spPitch;
+          const wnz = nry * spPitch + nrz * cpPitch;
+
+          const wx = vX[vi], wy = vY[vi], wz = vZ[vi];
+          const rx = wx * cyYaw - wz * syYaw;
+          const rz = wx * syYaw + wz * cyYaw;
+          const ry = wy;
+
+          const wy2 = ry * cpPitch - rz * spPitch;
+          const wz2 = ry * spPitch + rz * cpPitch;
+          const wx2 = rx;
+
+          const dist = camZ - wz2;
+          const persp = camZ / Math.max(0.30, dist);
+
+          const u0 = vU[vi], v = vV[vi];
+
+          const diff = Math.max(0, wnx * LX + wny * LY + wnz * LZ);
+          const rim = Math.pow(1 - Math.abs(wny), 2) * 0.46;
+          const tipGlow = Math.pow(u0, 3.0) * 0.18 + Math.pow(Math.abs(v), 2.4) * 0.16 * u0;
+
+          let sh = 0.10 + 0.78 * diff + rim + tipGlow;
+
+          const depthFade = Math.max(0.24, Math.min(1.0, 1.08 - (dist - 2.15) * 0.28));
+          sh *= depthFade;
+
+          const baseDark = smooth(0.0, 0.14, u0);
+          const sideDark = smooth(0.0, 0.13, 1 - Math.abs(v));
+          sh *= (0.20 + 0.80 * baseDark * sideDark);
+
+          if (isDissolving) {
+            sh = sh * (1 - 0.32 * dissolve) + 0.15 * dissolve;
+          }
+
+          const seedFade = hash(layer + 3.1, pt.i + 1.7, u0 * 5.3, v * 3.9);
+          const fade = 1 - Math.pow(dissolve, 1.15) * (0.75 + 0.25 * seedFade);
+
+          vDist[vi] = dist;
+          vSX[vi] = cx + wx2 * persp * scale;
+          vSY[vi] = cy - wy2 * persp * scale;
+          vShade[vi] = clamp01(sh);
+          vFade[vi] = clamp01(fade);
+        }
+      }
+
+      for (let iu = 0; iu < SU; iu++) {
+        for (let iv = 0; iv < SV; iv++) {
+          const i00 = iu * VSTRIDE + iv;
+          const i10 = (iu + 1) * VSTRIDE + iv;
+          const i11 = (iu + 1) * VSTRIDE + iv + 1;
+          const i01 = iu * VSTRIDE + iv + 1;
+
+          rasterTri(i00, i10, i11);
+          rasterTri(i00, i11, i01);
+        }
+      }
+    }
+
+    const sizeMul = 1 - 0.45 * dissolve;
+    const drawSize = cellPx * 1.72 * sizeMul;
+    const half = drawSize * 0.5;
+
+    for (let ti = 0; ti < touched.length; ti++) {
+      const idx = touched[ti];
+      const gx = idx % cols;
+      const gy = (idx / cols) | 0;
+
+      const u = clamp01(ubuf[idx]);
+      const v = Math.max(-1, Math.min(1, vbuf[idx]));
+      const sh = sbuf[idx];
+      const fade = fbuf[idx];
+
+      if (sh < 0.045 || fade < 0.025) continue;
+
+      const edgeU = smooth(0.0, 0.055, u) * smooth(1.0, 0.91, u);
+      const edgeV = smooth(0.0, 0.10, 1 - Math.abs(v));
+      const contour = edgeU * edgeV;
+      if (contour < 0.14) continue;
+
+      const finalShade = clamp01(sh * (0.45 + 0.55 * contour));
+
+      let tier = Math.floor(finalShade * (TIERS - 0.01));
+      if (tier < 0) tier = 0;
+      if (tier >= TIERS) tier = TIERS - 1;
+
+      const x = (gx - 1) * cellPx - half + cellPx * 0.5;
+      const y = (gy - 1) * cellPx - half + cellPx * 0.5;
+
+      const alpha = Math.min(1, (0.25 + finalShade * 1.1) * fade);
+      if (alpha < 0.025) continue;
+
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(pixelSprites[tier], x, y, drawSize, drawSize);
+    }
+    ctx.globalAlpha = 1;
+
+    if (isDissolving) {
+      ctx.globalCompositeOperation = 'lighter';
+      const sparks = 42;
+      for (let s = 0; s < sparks; s++) {
+        const h1 = hash(s + 1.7, 4.3, 2.1, 8.9);
+        const h2 = hash(s + 6.2, 9.1, 3.4, 1.5);
+        const ang = h1 * Math.PI * 2;
+        const d = Math.pow(dissolve, 1.3);
+        const spd = scale * d * (0.28 + h2 * 0.62);
+        const sx = cx + Math.cos(ang) * spd + Math.sin(t * 0.9 + ang) * scale * 0.03 * d;
+        const sy = cy + Math.sin(ang) * spd * 0.86 - scale * 0.14 * d;
+        const rad = Math.max(1.2 * DPR, scale * 0.011 * (1 - dissolve * 0.5));
+        const ga = (1 - dissolve) * 0.55 * (0.4 + h2 * 0.6);
+
+        const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad * 2.6);
+        grd.addColorStop(0, `rgba(255, 205, 228, ${ga})`);
+        grd.addColorStop(0.4, `rgba(255, 90, 145, ${ga * 0.55})`);
+        grd.addColorStop(1, 'rgba(255, 30, 90, 0)');
+        ctx.fillStyle = grd;
+        ctx.fillRect(sx - rad * 2.6, sy - rad * 2.6, rad * 5.2, rad * 5.2);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
