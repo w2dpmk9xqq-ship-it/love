@@ -12,7 +12,6 @@
   }
   canvas { display: block; width: 100vw; height: 100vh; position: absolute; inset: 0; z-index: 1; }
 
-  /* Контейнер для текста-конвейера */
   #conveyor {
     position: fixed;
     inset: 0;
@@ -21,7 +20,6 @@
     overflow: hidden;
   }
 
-  /* Затемнение снизу, чтобы строчки "выезжали" из темноты */
   #conveyor::after {
     content: "";
     position: absolute;
@@ -48,7 +46,6 @@
     opacity: 0;
   }
 
-  /* Надпись внизу при появлении цветка */
   #love {
     position: fixed;
     left: 0; right: 0;
@@ -73,43 +70,13 @@
     color: #ff9ebb; font-size: 12px; opacity: .78; pointer-events: none;
     transition: opacity .8s; z-index: 9;
   }
-
-  .win {
-    position: fixed; left: 10px; right: 10px; bottom: 10px;
-    background: rgba(14,14,18,.92);
-    border: 1px solid rgba(255,255,255,.09);
-    border-radius: 14px; padding: 8px 12px 10px;
-    color: #9ea4b0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 10px; line-height: 1.5;
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    box-shadow: 0 12px 40px rgba(0,0,0,.85);
-    overflow: hidden; z-index: 4;
-    opacity: 0; transition: opacity 0.6s ease; pointer-events: none;
-  }
-  .win.show { opacity: 1; }
-  .win .bar {
-    display: flex; align-items: center; gap: 6px; margin-bottom: 5px;
-    color: #7f8694; font-size: 10.5px;
-  }
-  .win .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
-  .win .ln { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-  .num { color: #f78c6c; } .kw { color: #c792ea; } .fn { color: #82aaff; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="conveyor"></div>
 <div id="love">Я тебя люблю ❤️</div>
-<div class="hint" id="hint">коснись экрана, чтобы включить «Нежную»</div>
-
-<div class="win" id="win">
-  <div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span style="margin-left:6px">bloom.py — main()</span></div>
-  <div class="ln"><span class="num">8</span>    phi = 2 * math.pi * i / k + layer * 0.72</div>
-  <div class="ln"><span class="num">9</span>    tilt = mix(0.04, 0.16 + layer * 0.14, ease(bloom))</div>
-  <div class="ln"><span class="num">10</span>   a = tilt + curl(layer, bloom) * u * u</div>
-  <div class="ln"><span class="num">11</span>   width = length * math.sin(math.pi * u ** 0.82) ** 0.62</div>
-</div>
+<div class="hint" id="hint">коснись экрана, чтобы включить музыку</div>
 
 <script>
 (() => {
@@ -117,7 +84,6 @@
   const ctx = cv.getContext('2d', { alpha: false });
   const hint = document.getElementById('hint');
   const conveyorEl = document.getElementById('conveyor');
-  const winEl = document.getElementById('win');
   const loveEl = document.getElementById('love');
 
   const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
@@ -136,7 +102,6 @@
     return s - Math.floor(s);
   }
 
-  // ==== Строки поздравления ====
   const LINES = [
     "В твой день рождения хочу сказать,",
     "что ты — самое красивое чудо",
@@ -160,7 +125,6 @@
     return d;
   });
 
-  // ==== Параметры конвейера ====
   let Wcss = 0, Hcss = 0;
   let LH = 30;
   let bottomY = 0;
@@ -193,7 +157,6 @@
     TOTAL_CYCLE = FLOWER_START + FLOWER_CYCLE;
   }
 
-  // ==== Пиксельные спрайты для цветка ====
   const PALETTE = [
     '#160004', '#30000b', '#540216', '#7e0621',
     '#a90c35', '#d3134a', '#f22364', '#ff4d87',
@@ -201,6 +164,7 @@
   ];
   const TIERS = PALETTE.length;
   const SPR = 64;
+
   const pixelSprites = PALETTE.map((hex, idx) => {
     const s = document.createElement('canvas');
     s.width = s.height = SPR;
@@ -235,7 +199,6 @@
     return s;
   });
 
-  // ==== Слои цветка ====
   const LAYERS = [
     [3, 0.22], [4, 0.30], [5, 0.38], [6, 0.46], [6, 0.54],
     [7, 0.62], [8, 0.70], [8, 0.78], [9, 0.85], [9, 0.91]
@@ -328,7 +291,6 @@
     }
   }
 
-  // ==== Canvas-размеры и Z-буферы ====
   let W = 0, H = 0, DPR = 1;
   let cellPx = 5, cols = 0, rows = 0;
   let zbuf, ubuf, vbuf, sbuf, fbuf, occ;
@@ -356,17 +318,31 @@
   addEventListener('resize', resize);
   resize();
 
-  // ==== Музыка ====
-  let audioCtx = null, musicStarted = false, audioEl = null;
+  // ================= МУЗЫКА =================
+  let audioCtx = null;
+  let musicStarted = false;
+  let synthStarted = false;
+  let audioEl = null;
+
+  // Имя файла музыки (должно совпадать с файлом в репозитории love)
+  const MUSIC_FILE = 'v1c025g50000dcoe71vog65ht8bu2rrg.mov';
+
   try {
-    audioEl = new Audio('v1c025g50000dcoe71vog65ht8bu2rrg.mov');
+    audioEl = new Audio(MUSIC_FILE);
     audioEl.loop = true;
+    audioEl.preload = 'auto';
     audioEl.volume = 0.85;
-  } catch (e) {}
+    audioEl.addEventListener('error', () => {
+      if (musicStarted) startSynth();
+    });
+  } catch (e) {
+    audioEl = null;
+  }
 
   function playSynthNote(freq, when, dur = 1.8, vol = 0.11) {
     if (!audioCtx) return;
     const t = audioCtx.currentTime + when;
+
     const o1 = audioCtx.createOscillator(), g1 = audioCtx.createGain();
     o1.type = 'sine';
     o1.frequency.setValueAtTime(freq, t);
@@ -388,11 +364,16 @@
   }
 
   function startSynth() {
-    if (audioCtx) return;
+    if (synthStarted) return;
+    synthStarted = true;
+
     try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) audioCtx = new AC();
       if (audioCtx.state === 'suspended') audioCtx.resume();
-    } catch (e) { return; }
+    } catch (e) {
+      return;
+    }
 
     const melody = [
       440.0, 523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33,
@@ -401,26 +382,51 @@
     ];
     let idx = 0;
     const step = 0.48;
-    for (let i = 0; i < 6; i++) playSynthNote(melody[idx++ % melody.length], i * step);
-    setInterval(() => playSynthNote(melody[idx++ % melody.length], 0), step * 1000);
+    for (let i = 0; i < 6; i++) {
+      playSynthNote(melody[idx++ % melody.length], i * step);
+    }
+    setInterval(() => {
+      if (audioCtx) playSynthNote(melody[idx++ % melody.length], 0);
+    }, step * 1000);
   }
 
   function startMusic() {
     if (musicStarted) return;
     musicStarted = true;
     hint.style.opacity = '0';
+
+    // Разблокировка AudioContext синхронно внутри касания (iOS)
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !audioCtx) audioCtx = new AC();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+
+    if (navigator.audioSession) {
+      try { navigator.audioSession.type = 'playback'; } catch (e) {}
+    }
+
     if (audioEl) {
       try { audioEl.currentTime = 0; } catch (e) {}
       const p = audioEl.play();
-      if (p && p.catch) p.catch(() => startSynth());
+      if (p && p.catch) {
+        p.catch(() => startSynth());
+      }
+      // Если файл не запустился (например, .mov не поддерживается как аудио)
+      setTimeout(() => {
+        if (audioEl && (audioEl.paused || audioEl.readyState < 2)) {
+          startSynth();
+        }
+      }, 450);
     } else {
       startSynth();
     }
   }
+
   addEventListener('pointerdown', startMusic);
   addEventListener('touchstart', startMusic, { passive: true });
 
-  // ==== Главный цикл ====
+  // ================= АНИМАЦИЯ =================
   const t0 = performance.now();
   const LX = -0.42, LY = 0.70, LZ = 0.58;
 
@@ -480,9 +486,7 @@
   function frame(now) {
     const tGlobal = ((now - t0) / 1000) % TOTAL_CYCLE;
 
-    // ==== ФАЗА 1: Текст-конвейер ====
     if (tGlobal < FLOWER_START) {
-      winEl.classList.remove('show');
       loveEl.style.opacity = '0';
       updateConveyorText(tGlobal);
 
@@ -506,15 +510,12 @@
       return;
     }
 
-    // ==== ФАЗА 2: Цветок + надпись внизу ====
     if (lineEls[0].style.opacity !== '0') {
       for (let i = 0; i < lineEls.length; i++) lineEls[i].style.opacity = '0';
     }
-    winEl.classList.remove('show');
 
     const t = tGlobal - FLOWER_START;
 
-    // Появление и пульсация "Я тебя люблю ❤️"
     const loveIn = smooth(0.35, 1.35, t);
     const loveOut = 1 - smooth(12.2, 14.7, t);
     const loveAlpha = clamp01(loveIn * loveOut);
@@ -534,7 +535,6 @@
     const yaw = 0.36 + t * 0.52;
     const pitch = 0.90 + Math.sin(t * 0.55) * 0.03;
 
-    // Чуть поднимаем цветок, чтобы внизу осталось место для надписи
     const scale = Math.min(W, H) * 0.52;
     const cx = W * 0.5;
     const cy = H * 0.36;
